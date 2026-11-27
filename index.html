@@ -280,6 +280,12 @@
         <button class="btn" id="btnWifiThay">Đặt mạng này làm WiFi quán</button>
         <button class="btn ghost" id="btnWifiThem">Thêm mạng này (quán có 2 WiFi)</button>
         <p class="muted">Chỉ bấm khi bạn <b>đang ở quán</b> và điện thoại <b>đang bắt WiFi quán</b> (tắt 4G).</p>
+        <h3 style="margin-top:16px">Tên miền DDNS (IP tự cập nhật khi mất điện)</h3>
+        <input id="ddnsHost" placeholder="vd: quancaphe.duckdns.org" autocapitalize="off" autocomplete="off" spellcheck="false">
+        <div id="qlDdns"></div>
+        <button class="btn" id="btnDdnsLuu">Lưu tên miền</button>
+        <button class="btn ghost" id="btnDdnsTra">Tra lại IP ngay</button>
+        <p class="muted">Khi đã cài DDNS, các IP nhập tay ở trên chỉ là dự phòng. Nên xóa IP cũ không còn dùng.</p>
       </div>
 
       <div class="card" data-q="MAT">
@@ -645,7 +651,7 @@ async function nhanDien(phien){
     hint(''); camState('err');
     const them = /Không nhận ra/.test(e.message) ? ' Nếu bạn chưa đăng ký khuôn mặt, hãy báo chủ quán.' : '';
     // Lỗi nhận diện (không phải lỗi WiFi/mạng): cho phép gửi báo cáo kèm ảnh để chủ quán duyệt công
-    const choBao = tb && anh && $('#ccNv').value && !/WiFi|kết nối|Máy chủ|hết hạn/i.test(e.message);
+    const choBao = tb && anh && $('#ccNv').value && !/WiFi|kết nối|Máy chủ|hết hạn|không quét vào ca được/i.test(e.message);   // v61: trễ từ 120′ bị chặn – không phải lỗi nhận diện
     if (choBao) S.baoLoi = { ma: $('#ccNv').value, tb, anh, loi: e.message };
     ketThuc(`<div class="errbox">${esc(e.message + them)}</div>` +
       (choBao ? '<button class="btn ghost" id="btnBaoLoi" style="margin-top:10px">Báo cáo không nhận diện được</button><p class="muted" style="text-align:center;font-size:13px">Gửi ảnh vừa quét cho chủ quán. Chủ quán đồng ý thì công được tính đúng giờ này.</p>' : ''));
@@ -1026,6 +1032,11 @@ function renderQL(d){
       ? d.wifi.map(ip => `<div class="row"><span><code>${esc(ip)}</code> ${ip === d.ipHienTai ? '<span class="tag ok">bạn đang dùng</span>' : ''}</span><button class="sm ghost" onclick="wifi('xoa','${esc(ip)}')">Xóa</button></div>`).join('')
       : '<div class="errbox" style="margin-top:0">Chưa cài WiFi quán — nhân viên chưa chấm công được.</div>') +
     `<p class="muted">Mạng bạn đang dùng: <code>${esc(d.ipHienTai || 'không xác định')}</code></p>`;
+  if (d.ddns){
+    if (document.activeElement !== $('#ddnsHost')) $('#ddnsHost').value = d.ddns.host || '';
+    $('#qlDdns').innerHTML = !d.ddns.host ? '<p class="muted">Chưa cài DDNS.</p>'
+      : `<p class="muted">Tên miền đang trỏ về: ${(d.ddns.ips || []).length ? d.ddns.ips.map(ip => `<code>${esc(ip)}</code> ${ip === d.ipHienTai ? '<span class="tag ok">bạn đang dùng</span>' : ''}`).join(' ') : '<span class="tag bad">chưa tra được</span>'}</p>`;
+  }
   $('#qlMat').innerHTML = d.nhanVien.length ? d.nhanVien.map(n => `<div class="row"><div><b>${esc(n.ten)}</b><br>
       ${n.soMau ? '<span class="tag ok">Đã đăng ký</span>' : '<span class="tag bad">Chưa đăng ký</span>'}</div>
       <div class="acts"><button class="sm ${n.soMau ? 'ghost' : ''}" onclick="dangKyMat('${esc(n.ma)}')">${n.soMau ? 'Đăng ký lại' : 'Đăng ký'}</button>
@@ -1131,6 +1142,15 @@ async function wifi(cheDo, ip){
     renderQL(await call('adminWifi', S.adminPin, cheDo, cheDo === 'xoa' ? ip : S.ip, S.ip));
     toast('Đã cập nhật WiFi quán');
   } catch(e){ toast(e.message, true); }
+}
+async function ddns(traLai){
+  const host = traLai && S.ql && S.ql.ddns ? S.ql.ddns.host : $('#ddnsHost').value.trim();
+  if (!traLai && !host && !await modal('Tắt DDNS?', '<p>Nhân viên sẽ chỉ chấm công được bằng các IP nhập tay ở trên.</p>', 'Tắt DDNS')) return;
+  try {
+    S.ip = await getIP();
+    const d = await call('adminDdns', S.adminPin, host, S.ip);
+    renderQL(d); toast(d.thongBaoDdns || 'Đã lưu', false, 6000);
+  } catch(e){ toast(e.message, true, 8000); }
 }
 async function duyet(id){ try { renderQL(await call('adminDuyetCa', S.adminPin, id, S.ip)); toast('Đã duyệt'); } catch(e){ toast(e.message, true); } }
 async function xoaCa(id){
@@ -1336,6 +1356,8 @@ async function init(){
   $('#adminAi').onchange = () => { save('ql_ai', $('#adminAi').value); doiAiQL(); };
   $('#btnWifiThay').onclick = () => wifi('thay');
   $('#btnWifiThem').onclick = () => wifi('them');
+  $('#btnDdnsLuu').onclick = e => lock(e.currentTarget, () => ddns(false));
+  $('#btnDdnsTra').onclick = e => lock(e.currentTarget, () => ddns(true));
   $('#btnDuyetHet').onclick = () => duyet('*');
   $('#btnThemCa').onclick = () => caForm('');
   $('#thangQL').onchange = loadLuong;
