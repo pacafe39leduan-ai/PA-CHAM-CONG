@@ -304,6 +304,12 @@
 
       <div class="card hidden" data-q="MAT" id="cardMat"><h3>Báo không nhận diện được</h3><p class="muted">Bấm "Xem ảnh" để chắc đúng người. Đồng ý = tính công đúng giờ báo và cho máy học thêm khuôn mặt đó.</p><div id="qlMatCho"></div></div>
 
+      <div class="card" data-q="DON">
+        <div class="row" style="padding-top:0"><h3 style="margin:0">Khóa đơn xin phép</h3><button class="sm" id="btnKhoaDon">+ Khóa đơn</button></div>
+        <p class="muted">Chọn những ngày không nhận đơn (ngày lễ, ngày đông khách…). Nhân viên không thấy lịch khóa; ai gửi đơn vào những ngày đó sẽ nhận thông báo "Chức năng đang bị vô hiệu hóa, vui lòng quay lại sau". Đơn gửi trước khi khóa vẫn chờ bạn duyệt như thường.</p>
+        <div id="qlKhoa"></div>
+      </div>
+
       <div class="card" data-q="DON"><h3>Xin đến trễ / xin tăng ca chờ duyệt</h3><div id="qlTre"></div></div>
 
       <div class="card" data-q="DON"><h3>Đơn chờ duyệt: đăng ký ca, xin nghỉ, đổi ca, cắt ca, lắp ca</h3><p class="muted">Đồng ý xin nghỉ / đổi ca / cắt ca / lắp ca thì trang Roster tự cập nhật. Đăng ký ca là nguyện vọng: đồng ý = đã ghi nhận, bạn tự xếp vào Roster.</p><div id="qlDon"></div></div>
@@ -1085,7 +1091,40 @@ function renderQL(d){
       ${x.loai === 'Xin tăng ca' ? '<span class="tag wait">Xin tăng ca</span> ' : ''}${ngayVN(x.ngay)}${x.ca ? ' · ca ' + esc(x.ca.replace('-', '–')) : ''} · ${x.loai === 'Xin tăng ca' ? 'làm thêm' : 'xin trễ'} ${x.phut} phút<br><span class="muted">${esc(x.lyDo)}</span></div>
       <div class="acts"><button class="sm ok" onclick="duyetTre('${esc(x.id)}',true)">Đồng ý</button><button class="sm ghost" onclick="duyetTre('${esc(x.id)}',false)">Từ chối</button></div></div>`).join('')
     : '<p class="muted">Không có đơn nào chờ duyệt.</p>';
+  veKhoaQL(d);
   $('#linkSheet').href = d.linkSheet;
+}
+// v68: danh sách khóa đơn (lọc theo bộ phận đang xem: khóa cả quán luôn hiện)
+function veKhoaQL(d){
+  const ds = (d.khoaDon || []).filter(x => !S.bp || !x.boPhan || x.boPhan === S.bp);
+  $('#qlKhoa').innerHTML = ds.length ? ds.map(x => `<div class="row"><div><b>🔒 ${x.tu === x.den ? ngayVN(x.tu) : ngayVN(x.tu) + ' → ' + ngayVN(x.den)}</b> · ${x.boPhan ? 'bộ phận ' + esc(x.boPhan) : 'cả quán'}<br>
+      ${x.loai.map(l => `<span class="tag bad">${esc(l)}</span>`).join(' ')}${x.lyDo ? `<br><span class="muted">${esc(x.lyDo)}</span>` : ''}${x.nguoi ? `<br><span class="muted" style="font-size:12px">Khóa bởi ${esc(x.nguoi)}</span>` : ''}</div>
+      ${x.sua === false ? '<span class="muted" style="font-size:12px">chủ quán khóa</span>' : `<button class="sm ghost" onclick="moKhoaDon('${esc(x.id)}')">Mở khóa</button>`}</div>`).join('')
+    : '<p class="muted">Đang không khóa ngày nào. Nhân viên gửi đơn bình thường.</p>';
+}
+async function khoaForm(){
+  const q = S.ql || {}, t = q.toi || {}, tatCa = q.loaiKhoa || ['Xin nghỉ', 'Cắt ca', 'Đổi ca', 'Lắp ca', 'Xin trễ', 'Xin tăng ca'];
+  const md = q.loaiKhoaMacDinh || tatCa;
+  const chk = tatCa.map(l => `<label style="display:flex;gap:8px;align-items:center;margin:6px 0;color:var(--chu)"><input type="checkbox" class="fKhoaLoai" value="${esc(l)}"${md.indexOf(l) >= 0 ? ' checked' : ''} style="width:20px;height:20px">${esc(l)}</label>`).join('');
+  const bp = t.chu === false ? `<p class="muted">Áp dụng cho bộ phận <b>${esc(t.boPhan)}</b>.</p>`
+    : `<label>Áp dụng cho</label><select id="fKhoaBP"><option value="">Cả quán</option>${(q.dsBoPhan || []).map(b => `<option${b === S.bp ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select>`;
+  const html = `<div class="two"><div><label>Từ ngày</label><input type="date" id="fKhoaTu" value="${today()}" min="${today()}"></div>
+      <div><label>Đến ngày</label><input type="date" id="fKhoaDen" value="" min="${today()}"></div></div>
+    <p class="muted">Để trống "Đến ngày" nếu chỉ khóa 1 ngày.</p>
+    <label>Không nhận các đơn</label><div style="border:1px solid var(--vien);border-radius:10px;padding:4px 12px">${chk}</div>
+    ${bp}
+    <label>Ghi chú (chỉ quản lý thấy)</label><input id="fKhoaLyDo" maxlength="200" placeholder="VD: Tết, quán đông khách">`;
+  if (!await modal('Khóa đơn xin phép', html, 'Khóa')) return;
+  const loai = [...document.querySelectorAll('.fKhoaLoai:checked')].map(x => x.value);
+  if (!loai.length) return toast('Chưa chọn loại đơn nào để khóa', true);
+  try {
+    const d = await call('adminKhoaDon', S.adminPin, $('#fKhoaTu').value, $('#fKhoaDen').value, loai, $('#fKhoaBP') ? $('#fKhoaBP').value : '', $('#fKhoaLyDo').value, S.ip);
+    renderQL(d); toast(d.thongBao || 'Đã khóa');
+  } catch(e){ toast(e.message, true); }
+}
+async function moKhoaDon(id){
+  if (!await modal('Mở khóa?', '<p class="muted">Nhân viên sẽ gửi đơn cho những ngày này được như thường.</p>', 'Mở khóa')) return;
+  try { const d = await call('adminMoKhoaDon', S.adminPin, id, S.ip); renderQL(d); toast(d.thongBao || 'Đã mở khóa'); } catch(e){ toast(e.message, true); }
 }
 
 // Đăng ký khuôn mặt: lấy 5 mẫu ở các góc hơi khác nhau
@@ -1346,6 +1385,7 @@ async function init(){
   $('#loaiTre').onchange = doiLoaiTre;
   $('#caTre').onchange = xemTre; $('#phutTre').onchange = xemTre;
   $('#btnGuiDon').onclick = e => lock(e.currentTarget, guiDon);
+  $('#btnKhoaDon').onclick = () => khoaForm();
   $('#loaiDon').onchange = doiLoaiDon;
   $('#ngayDon').addEventListener('change', () => { const l = $('#loaiDon').value; if (l === 'Cắt ca') veCatCa(); if (l === 'Đổi ca' || l === 'Lắp ca') taiCaNgay(); });
   $('#doiVoi').addEventListener('change', taiCaNgay);
